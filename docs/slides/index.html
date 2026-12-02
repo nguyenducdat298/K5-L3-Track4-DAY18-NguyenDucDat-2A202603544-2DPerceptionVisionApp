@@ -1,0 +1,410 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Từ YOLO Đến LocateAnything-Vision — Cắt Bỏ LLM</title>
+  <style>
+    :root {
+      --white: #ffffff;
+      --black: #0f172a;
+      --muted: #475569;
+      --red-bg: #b91c1c;
+      --dark-bg: #111827;
+      --green-bg: #15803d;
+      --border: #e2e8f0;
+      --font: "Bahnschrift", "DIN Alternate", "Barlow Condensed", "Segoe UI", Arial, sans-serif;
+      --mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+      --expo: cubic-bezier(0.87, 0, 0.13, 1);
+    }
+
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    html, body {
+      width: 100%; height: 100%; overflow: hidden;
+      font-family: var(--font);
+      background: var(--white); color: var(--black);
+    }
+
+    .deck { position: relative; width: 100%; height: 100%; }
+
+    .slide {
+      position: absolute; inset: 0;
+      padding: 52px 72px 76px;
+      display: flex; flex-direction: column;
+      align-items: center; justify-content: center;
+      text-align: center;
+      background: var(--white); color: var(--black);
+      opacity: 0; pointer-events: none;
+      transform: translateX(24px);
+      transition: opacity 0.3s ease, transform 0.3s var(--expo);
+    }
+    .slide.active { opacity: 1; pointer-events: auto; transform: translateX(0); }
+
+    .slide.theme-red { background: var(--red-bg); color: #ffffff; }
+    .slide.theme-dark { background: var(--dark-bg); color: #f8fafc; }
+    .slide.theme-green { background: var(--green-bg); color: #ffffff; }
+
+    .statement {
+      font-size: clamp(36px, 5vw, 68px);
+      font-weight: 700; line-height: 1.16;
+      letter-spacing: -0.015em; max-width: 1000px;
+    }
+    .statement s {
+      text-decoration: line-through;
+      text-decoration-thickness: 5px;
+      text-decoration-color: #fecaca;
+      opacity: 0.8;
+    }
+    .sub-statement {
+      margin-top: 22px; font-size: clamp(20px, 2.2vw, 30px);
+      font-weight: 400; opacity: 0.94; max-width: 860px;
+    }
+
+    .slide.layout-visuals { justify-content: flex-start; padding-top: 48px; }
+    .slide-title {
+      font-size: clamp(28px, 3.2vw, 44px);
+      font-weight: 700; letter-spacing: -0.01em;
+      margin-bottom: 34px; max-width: 1060px;
+    }
+    .media-row {
+      width: 100%; max-width: 1120px; flex: 1;
+      display: grid; gap: 28px; align-items: center;
+    }
+    .media-row.cols-2 { grid-template-columns: 1fr 1fr; }
+    .media-item {
+      display: flex; flex-direction: column; align-items: center; gap: 14px;
+    }
+    .media-item img {
+      width: 100%; max-height: 410px; object-fit: cover;
+      border-radius: 10px; border: 1px solid var(--border);
+      box-shadow: 0 10px 28px rgba(15, 23, 42, 0.08);
+    }
+    .media-item svg {
+      width: 100%; height: auto; max-height: 390px;
+      border-radius: 10px; border: 1px solid var(--border);
+      background: #f8fafc;
+    }
+    .caption { font-size: 20px; font-weight: 600; color: var(--black); }
+
+    .slide.layout-motion { padding: 0; background: #ffffff; }
+    .motion-stage {
+      width: 100%; height: 100%; position: relative; overflow: hidden;
+      display: flex; align-items: center; justify-content: center;
+    }
+    #motionCamera {
+      width: 1120px; height: 620px;
+      transform-origin: center center;
+      transition: transform 0.9s var(--expo);
+    }
+    .mg-node { transition: opacity 0.6s var(--expo), transform 0.6s var(--expo); }
+
+    .bench-wrap { width: 100%; max-width: 1140px; }
+    table {
+      width: 100%; border-collapse: collapse; text-align: left;
+      font-size: 16px; border: 2px solid #0f172a;
+    }
+    th, td { padding: 11px 14px; border-bottom: 1px solid #cbd5e1; }
+    th { background: #0f172a; color: #ffffff; font-weight: 700; }
+    td.num, th.num { text-align: right; font-family: var(--mono); font-size: 15px; }
+    tr.win td { background: #dcfce7; font-weight: 700; }
+    .pending-badge {
+      display: inline-block; margin-left: 10px; padding: 3px 10px;
+      font-size: 14px; border-radius: 999px; background: #fef3c7; color: #92400e;
+      vertical-align: middle;
+    }
+
+    .progress-bar {
+      position: fixed; top: 0; left: 0; height: 4px;
+      background: #15803d; transition: width 0.25s ease; z-index: 30;
+    }
+    .hud {
+      position: fixed; left: 0; right: 0; bottom: 0; height: 50px;
+      display: flex; align-items: center; justify-content: space-between;
+      padding: 0 28px; background: rgba(255, 255, 255, 0.92);
+      border-top: 1px solid #e2e8f0; font-size: 14px; color: #334155; z-index: 20;
+    }
+    .hud button {
+      font-family: var(--font); font-size: 14px; font-weight: 600;
+      padding: 5px 12px; border: 1px solid #cbd5e1; border-radius: 6px;
+      background: #ffffff; color: #0f172a; cursor: pointer;
+    }
+    .hud button:hover { border-color: #0f172a; }
+
+    @media (max-width: 900px) {
+      .slide { padding: 28px 20px 68px; overflow-y: auto; }
+      .media-row.cols-2 { grid-template-columns: 1fr; }
+    }
+  </style>
+</head>
+<body>
+  <div class="progress-bar" id="progressBar"></div>
+
+  <main class="deck" id="deck">
+    <!-- SLIDE 1: HOOK (White) -->
+    <section class="slide active" data-title="Hook: YOLO rất nhanh">
+      <div class="statement">YOLO chạy 30 mili-giây.<br/>Vậy bài toán kết thúc rồi chứ?</div>
+    </section>
+
+    <!-- SLIDE 2: PROBLEM 1 — YOLO NHANH NHƯNG ĐỘ CHÍNH XÁC CHƯA CAO (Red + Strikethrough) -->
+    <section class="slide theme-red" data-title="Vấn đề 1: YOLO chưa đủ chính xác">
+      <div class="statement"><s>Nhanh là đủ dùng</s></div>
+      <div class="sub-statement">YOLOv8n mAP@0.5 trên COCO128 chỉ 0.610 · Sót vật thể nhỏ · Khóa cứng 80 class</div>
+    </section>
+
+    <!-- SLIDE 3: CHUYỂN SANG LOCATEANYTHING (White · Title + 2 Real Images) -->
+    <section class="slide layout-visuals" data-title="Chuyển sang LocateAnything-3B">
+      <h1 class="slide-title">Thế nên ta chuyển sang LocateAnything-3B để nhìn chính xác hơn</h1>
+      <div class="media-row cols-2">
+        <div class="media-item">
+          <img src="assets/zidane.jpg" alt="Zidane sample detection comparison" />
+          <div class="caption">LocateAnything bắt đủ 2 cà vạt — YOLO chỉ thấy 1</div>
+        </div>
+        <div class="media-item">
+          <img src="assets/bus.jpg" alt="Bus sample detection comparison" />
+          <div class="caption">YOLOv8n báo nhầm stop sign — LocateAnything chuẩn 5/5</div>
+        </div>
+      </div>
+    </section>
+
+    <!-- SLIDE 4: PROBLEM 2 — LOCATEANYTHING QUÁ NẶNG (Red + Strikethrough) -->
+    <section class="slide theme-red" data-title="Vấn đề 2: LocateAnything quá nặng">
+      <div class="statement">Nhưng LocateAnything-3B quá nặng</div>
+      <div class="sub-statement">3.6 tỷ tham số · 9.48 GB VRAM · ~1 giây/ảnh · OOM ngay khi GPU bận</div>
+    </section>
+
+    <!-- SLIDE 5: REVERSAL — CẮT PHẦN LLM (Dark) -->
+    <section class="slide theme-dark" data-title="Thủ phạm: Nhánh LLM">
+      <div class="statement">Không cần hỏi đáp tự do.<br/>Vậy tại sao phải cõng <span style="color:#f87171;">Qwen2.5-3B?</span></div>
+    </section>
+
+    <!-- SLIDE 6: MOTION GRAPHICS — CẮT LLM, THAY BẰNG VISION HEAD (Pure Animation) -->
+    <section class="slide layout-motion" data-title="Motion: Cắt LLM">
+      <div class="motion-stage">
+        <svg id="motionCamera" viewBox="0 0 1120 620" xmlns="http://www.w3.org/2000/svg" style="font-family: 'Bahnschrift', 'DIN Alternate', Arial, sans-serif;">
+          <defs>
+            <marker id="mArr" markerWidth="10" markerHeight="10" refX="8" refY="5" orient="auto">
+              <path d="M0,0 L10,5 L0,10 Z" fill="#0f172a"/>
+            </marker>
+            <marker id="mArrG" markerWidth="10" markerHeight="10" refX="8" refY="5" orient="auto">
+              <path d="M0,0 L10,5 L0,10 Z" fill="#15803d"/>
+            </marker>
+          </defs>
+
+          <g id="mg-input" class="mg-node">
+            <rect x="40" y="110" width="170" height="86" rx="12" fill="#f8fafc" stroke="#0f172a" stroke-width="2.5"/>
+            <text x="125" y="149" text-anchor="middle" font-size="22" font-weight="700" fill="#0f172a">Target Image</text>
+            <text x="125" y="175" text-anchor="middle" font-size="15" fill="#475569">532×532 / 644×644</text>
+            <line x1="210" y1="153" x2="268" y2="153" stroke="#0f172a" stroke-width="3" marker-end="url(#mArr)"/>
+          </g>
+
+          <g id="mg-vit" class="mg-node">
+            <rect x="274" y="102" width="215" height="102" rx="14" fill="#dcfce7" stroke="#15803d" stroke-width="3"/>
+            <text x="381" y="147" text-anchor="middle" font-size="24" font-weight="700" fill="#14532d">Moon-ViT</text>
+            <text x="381" y="176" text-anchor="middle" font-size="16" fill="#166534">416.87M · Pretrained</text>
+          </g>
+
+          <g id="mg-llm" class="mg-node">
+            <line x1="489" y1="153" x2="545" y2="153" stroke="#0f172a" stroke-width="3" marker-end="url(#mArr)"/>
+            <rect x="551" y="102" width="275" height="102" rx="14" fill="#fee2e2" stroke="#b91c1c" stroke-width="3"/>
+            <text x="688" y="147" text-anchor="middle" font-size="24" font-weight="700" fill="#991b1b">Qwen2.5-3B LLM</text>
+            <text x="688" y="176" text-anchor="middle" font-size="16" fill="#b91c1c">~3.1B params · O(N_box)</text>
+            <line id="mg-slash" x1="540" y1="210" x2="836" y2="96" stroke="#dc2626" stroke-width="6" opacity="0"/>
+          </g>
+
+          <g id="mg-class" class="mg-node" opacity="0" style="transform: translateY(18px);">
+            <rect x="40" y="360" width="200" height="96" rx="12" fill="#eff6ff" stroke="#1d4ed8" stroke-width="2.5"/>
+            <text x="140" y="402" text-anchor="middle" font-size="21" font-weight="700" fill="#1e3a8a">Class Input</text>
+            <text x="140" y="429" text-anchor="middle" font-size="15" fill="#1e40af">Mode A Crop / Mode B ID</text>
+            <line x1="240" y1="408" x2="545" y2="408" stroke="#15803d" stroke-width="3" marker-end="url(#mArrG)"/>
+          </g>
+
+          <g id="mg-decoder" class="mg-node" opacity="0" style="transform: translateY(18px);">
+            <line x1="381" y1="204" x2="381" y2="335" stroke="#15803d" stroke-width="3"/>
+            <line x1="381" y1="335" x2="545" y2="375" stroke="#15803d" stroke-width="3" marker-end="url(#mArrG)"/>
+            <rect x="551" y="330" width="275" height="126" rx="14" fill="#15803d" stroke="#14532d" stroke-width="3"/>
+            <text x="688" y="382" text-anchor="middle" font-size="23" font-weight="700" fill="#ffffff">Vision Decoder</text>
+            <text x="688" y="410" text-anchor="middle" font-size="16" fill="#dcfce7">5.17M · 100 Queries · O(1)</text>
+            <text x="688" y="434" text-anchor="middle" font-size="15" fill="#bbf7d0">Box MLP + Cosine Match</text>
+            <line x1="826" y1="393" x2="884" y2="393" stroke="#15803d" stroke-width="3.5" marker-end="url(#mArrG)"/>
+          </g>
+
+          <g id="mg-out" class="mg-node" opacity="0" style="transform: translateY(18px);">
+            <rect x="890" y="346" width="190" height="94" rx="14" fill="#dcfce7" stroke="#15803d" stroke-width="3"/>
+            <text x="985" y="388" text-anchor="middle" font-size="22" font-weight="700" fill="#14532d">100 Boxes</text>
+            <text x="985" y="416" text-anchor="middle" font-size="16" fill="#166534">1 Forward Step · No NMS</text>
+          </g>
+        </svg>
+      </div>
+    </section>
+
+    <!-- SLIDE 7: POSITIVE SOLUTION STATEMENT (Green) -->
+    <section class="slide theme-green" data-title="Giải pháp: LocateAnything-Vision">
+      <div class="statement">Cắt bỏ phần LLM.<br/>Giữ nguyên con mắt Moon-ViT.<br/>Detect song song 1 bước O(1).</div>
+    </section>
+
+    <!-- SLIDE 8: RTX 3090 SPEED & VRAM CHARTS (White · Title + 2 Captioned Charts) -->
+    <section class="slide layout-visuals" data-title="Benchmark RTX 3090">
+      <h1 class="slide-title">Kết quả cắt LLM trên RTX 3090: VRAM giảm 9.7×, nhanh hơn 10–15×</h1>
+      <div class="media-row cols-2">
+        <div class="media-item">
+          <svg viewBox="0 0 520 300" xmlns="http://www.w3.org/2000/svg" style="font-family:'Bahnschrift',Arial,sans-serif;">
+            <text x="260" y="34" text-anchor="middle" font-size="20" font-weight="700" fill="#0f172a">Latency (ms · thấp hơn = nhanh hơn)</text>
+            <text x="24" y="88" font-size="15" font-weight="700" fill="#991b1b">LocateAnything-3B</text>
+            <rect x="175" y="70" width="290" height="26" rx="6" fill="#dc2626"/>
+            <text x="473" y="88" font-size="14" font-weight="700" fill="#991b1b">984ms</text>
+
+            <text x="24" y="142" font-size="15" font-weight="700" fill="#1e293b">LA-Vision 644 (Cached)</text>
+            <rect x="175" y="124" width="30" height="26" rx="6" fill="#15803d"/>
+            <text x="214" y="142" font-size="14" font-weight="700" fill="#15803d">100ms</text>
+
+            <text x="24" y="196" font-size="15" font-weight="700" fill="#1e293b">LA-Vision 532 (Mode B)</text>
+            <rect x="175" y="178" width="20" height="26" rx="6" fill="#15803d"/>
+            <text x="204" y="196" font-size="14" font-weight="700" fill="#15803d">66.5ms (52.5 p50)</text>
+
+            <text x="24" y="250" font-size="15" font-weight="700" fill="#1e293b">YOLOv8n / YOLO26n</text>
+            <rect x="175" y="232" width="12" height="26" rx="6" fill="#0284c7"/>
+            <text x="196" y="250" font-size="14" font-weight="700" fill="#0284c7">30–35ms p50</text>
+          </svg>
+          <div class="caption">Nhanh hơn bản gốc 10–15 lần</div>
+        </div>
+        <div class="media-item">
+          <svg viewBox="0 0 520 300" xmlns="http://www.w3.org/2000/svg" style="font-family:'Bahnschrift',Arial,sans-serif;">
+            <text x="260" y="34" text-anchor="middle" font-size="20" font-weight="700" fill="#0f172a">Peak VRAM (MB · thấp hơn = nhẹ hơn)</text>
+            <text x="24" y="96" font-size="15" font-weight="700" fill="#991b1b">LocateAnything-3B</text>
+            <rect x="175" y="78" width="285" height="28" rx="6" fill="#dc2626"/>
+            <text x="466" y="97" font-size="14" font-weight="700" fill="#991b1b">9.7 GB</text>
+
+            <text x="24" y="164" font-size="15" font-weight="700" fill="#15803d">LA-Vision (532px)</text>
+            <rect x="175" y="146" width="29" height="28" rx="6" fill="#15803d"/>
+            <text x="212" y="165" font-size="14" font-weight="700" fill="#15803d">971.6 MB (9.7× nhẹ)</text>
+
+            <text x="24" y="232" font-size="15" font-weight="700" fill="#0284c7">YOLOv8n / YOLO26n</text>
+            <rect x="175" y="214" width="6" height="28" rx="4" fill="#0284c7"/>
+            <text x="190" y="233" font-size="14" font-weight="700" fill="#0284c7">27–81 MB</text>
+          </svg>
+          <div class="caption">Dưới 1 GB VRAM thay vì gần 10 GB</div>
+        </div>
+      </div>
+    </section>
+
+    <!-- SLIDE 9: KAGGLE PASCAL VOC 2007 BENCHMARK (White · Table) -->
+    <section class="slide layout-visuals" data-title="Benchmark VOC 2007 (Kaggle)">
+      <h1 class="slide-title">Kiểm chứng chéo trên PASCAL VOC 2007 (Kaggle T4)
+        <span class="pending-badge" id="vocBadge">Đang chạy lại Part 3 (80ep)</span>
+      </h1>
+      <div class="bench-wrap">
+        <table id="vocTable">
+          <thead>
+            <tr>
+              <th>Model</th>
+              <th class="num">Mean (ms)</th>
+              <th class="num">p50 (ms)</th>
+              <th class="num">FPS</th>
+              <th class="num">VRAM (MB)</th>
+              <th class="num">Precision</th>
+              <th class="num">Recall</th>
+              <th class="num">F1@0.5</th>
+              <th class="num">Mean TP IoU</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr><td>YOLOv8n (COCO)</td><td class="num">97.67</td><td class="num">70.05</td><td class="num">10.24</td><td class="num">41.5</td><td class="num">0.631</td><td class="num">0.826</td><td class="num">0.716</td><td class="num">0.880</td></tr>
+            <tr><td>YOLOv8s (COCO)</td><td class="num">35.83</td><td class="num">13.59</td><td class="num">27.91</td><td class="num">49.1</td><td class="num">0.616</td><td class="num">0.901</td><td class="num">0.732</td><td class="num">0.888</td></tr>
+            <tr><td>YOLO26n (COCO)</td><td class="num">36.25</td><td class="num">18.10</td><td class="num">27.59</td><td class="num">60.5</td><td class="num">0.644</td><td class="num">0.874</td><td class="num">0.742</td><td class="num">0.880</td></tr>
+            <tr class="win"><td>YOLO26s (COCO)</td><td class="num">36.99</td><td class="num">18.05</td><td class="num">27.04</td><td class="num">117.0</td><td class="num">0.622</td><td class="num">0.925</td><td class="num">0.744</td><td class="num">0.894</td></tr>
+            <tr><td>LocateAnything-3B (hybrid)</td><td class="num">3934.24</td><td class="num">3655.28</td><td class="num">0.25</td><td class="num">7896.9</td><td class="num">0.433</td><td class="num">0.905</td><td class="num">0.586</td><td class="num">0.896</td></tr>
+            <tr><td>LA-Vision (v2 · LA MoonViT fp16, 20ep)</td><td class="num">151.58</td><td class="num">151.83</td><td class="num">6.60</td><td class="num">1101.9</td><td class="num">0.000</td><td class="num">0.000</td><td class="num">0.000</td><td class="num">0.000</td></tr>
+            <tr><td>LA-Vision (v3 · LA MoonViT fp32, 80ep)</td><td class="num">Running…</td><td class="num">—</td><td class="num">—</td><td class="num">—</td><td class="num">—</td><td class="num">—</td><td class="num">—</td><td class="num">—</td></tr>
+            <tr><td>LA-Vision (v3 · Normal MoonViT fp32, 80ep)</td><td class="num">Running…</td><td class="num">—</td><td class="num">—</td><td class="num">—</td><td class="num">—</td><td class="num">—</td><td class="num">—</td><td class="num">—</td></tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
+
+    <!-- SLIDE 10: CLOSING PAYOFF (Green) -->
+    <section class="slide theme-green" data-title="Kết luận &amp; Test Notebook">
+      <div class="statement">Muốn nhẹ &amp; biên nhỏ → YOLO.<br/>Muốn mắt tinh của LocateAnything mà không cõng LLM → LocateAnything-Vision.</div>
+      <div class="sub-statement" style="margin-top: 28px;">
+        <a href="https://www.kaggle.com/code/tommydatlc/locateanything-vs-yolo-on-pascal-voc-2007" target="_blank" rel="noopener"
+           style="display:inline-block; padding:12px 24px; background:#ffffff; color:#14532d; font-weight:700; border-radius:10px; text-decoration:none; font-size:20px; box-shadow:0 8px 20px rgba(0,0,0,0.18);">
+          Mở Kaggle Notebook để tự Upload ảnh Test ↗
+        </a>
+      </div>
+    </section>
+  </main>
+
+  <footer class="hud">
+    <span id="counter">1 / 10 · Hook: YOLO rất nhanh</span>
+    <div style="display:flex; gap:8px;">
+      <button id="prevBtn">← Trước</button>
+      <button id="nextBtn">Sau →</button>
+    </div>
+  </footer>
+
+  <script>
+    const slides = Array.from(document.querySelectorAll('.slide'));
+    const bar = document.getElementById('progressBar');
+    const counter = document.getElementById('counter');
+    let cur = 0;
+    let motionTimer = null;
+
+    function runMotionSequence() {
+      clearTimeout(motionTimer);
+      const cam = document.getElementById('motionCamera');
+      const slash = document.getElementById('mg-slash');
+      const llm = document.getElementById('mg-llm');
+      const cls = document.getElementById('mg-class');
+      const dec = document.getElementById('mg-decoder');
+      const out = document.getElementById('mg-out');
+      if (!cam) return;
+
+      cam.style.transform = 'scale(1) translate(0px, 60px)';
+      slash.style.opacity = '0';
+      llm.style.opacity = '1';
+      [cls, dec, out].forEach(el => { el.style.opacity = '0'; el.style.transform = 'translateY(18px)'; });
+
+      motionTimer = setTimeout(() => {
+        slash.style.opacity = '1';
+        llm.style.opacity = '0.28';
+        cam.style.transform = 'scale(1.06) translate(-20px, 10px)';
+      }, 900);
+
+      motionTimer = setTimeout(() => {
+        cls.style.opacity = '1'; cls.style.transform = 'translateY(0)';
+        dec.style.opacity = '1'; dec.style.transform = 'translateY(0)';
+        cam.style.transform = 'scale(1.04) translate(0px, -25px)';
+      }, 1900);
+
+      motionTimer = setTimeout(() => {
+        out.style.opacity = '1'; out.style.transform = 'translateY(0)';
+        cam.style.transform = 'scale(1) translate(0px, 0px)';
+      }, 2900);
+    }
+
+    function show(n) {
+      cur = (n + slides.length) % slides.length;
+      slides.forEach((s, i) => s.classList.toggle('active', i === cur));
+      bar.style.width = `${((cur + 1) / slides.length) * 100}%`;
+      counter.textContent = `${cur + 1} / ${slides.length} · ${slides[cur].dataset.title || ''}`;
+      history.replaceState(null, '', `#${cur + 1}`);
+      if (slides[cur].classList.contains('layout-motion')) runMotionSequence();
+    }
+
+    document.getElementById('prevBtn').addEventListener('click', () => show(cur - 1));
+    document.getElementById('nextBtn').addEventListener('click', () => show(cur + 1));
+    document.addEventListener('keydown', (e) => {
+      if (['ArrowRight', ' ', 'PageDown'].includes(e.key)) { e.preventDefault(); show(cur + 1); }
+      else if (['ArrowLeft', 'PageUp'].includes(e.key)) { e.preventDefault(); show(cur - 1); }
+      else if (e.key === 'Home') show(0);
+      else if (e.key === 'End') show(slides.length - 1);
+      else if (e.key.toLowerCase() === 'f') {
+        if (!document.fullscreenElement) document.documentElement.requestFullscreen?.();
+        else document.exitFullscreen?.();
+      }
+    });
+
+    const hashIdx = parseInt(location.hash.replace('#', ''), 10);
+    show(Number.isFinite(hashIdx) && hashIdx >= 1 ? hashIdx - 1 : 0);
+  </script>
+</body>
+</html>

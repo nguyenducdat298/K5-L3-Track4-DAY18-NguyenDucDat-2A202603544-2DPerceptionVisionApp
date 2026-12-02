@@ -1,0 +1,20 @@
+=== 1. PASCAL VOC 2007 (100 stratified test images, 253 instances, Kaggle Tesla T4) ===
+yolov8n.pt              | mean=97.67ms  | p50=70.05ms   | fps=10.24 | vram=41.5MB   | P=0.6314 | R=0.8261 | F1@0.5=0.7158 | mIoU=0.8802
+yolov8s.pt              | mean=35.83ms  | p50=13.59ms   | fps=27.91 | vram=49.1MB   | P=0.6162 | R=0.9012 | F1@0.5=0.7319 | mIoU=0.8883
+yolo26n.pt              | mean=36.25ms  | p50=18.10ms   | fps=27.59 | vram=60.5MB   | P=0.6443 | R=0.8735 | F1@0.5=0.7416 | mIoU=0.8796
+yolo26s.pt              | mean=36.99ms  | p50=18.05ms   | fps=27.04 | vram=117.0MB  | P=0.6223 | R=0.9249 | F1@0.5=0.7440 | mIoU=0.8936
+LocateAnything-3B(hyb)  | mean=3934.24ms| p50=3655.28ms | fps=0.25  | vram=7896.9MB | P=0.4329 | R=0.9051 | F1@0.5=0.5857 | mIoU=0.8961
+LA-Vision (v2 fp16 20ep)| mean=151.58ms | p50=151.83ms  | fps=6.60  | vram=1101.9MB | P=0.0000 | R=0.0000 | F1@0.5=0.0000 | mIoU=0.0000 (fp16 overflow; v3 fp32 80ep running on Kaggle)
+
+=== 2. COCO128 Validation (128 images, 929 instances, imgsz=640, RTX 3090) ===
+yolov8n.pt | params=3.15M  | 8.7 GFLOPs  | P=0.6390 | R=0.5367 | mAP50=0.6095 | mAP50-95=0.4484
+yolov8s.pt | params=11.16M | 28.6 GFLOPs | P=0.7888 | R=0.6690 | mAP50=0.7633 | mAP50-95=0.5891
+yolo26n.pt | params=2.41M  | 5.5 GFLOPs  | P=0.7352 | R=0.5471 | mAP50=0.6521 | mAP50-95=0.4890
+yolo26s.pt | params=9.50M  | 20.9 GFLOPs | P=0.8103 | R=0.6377 | mAP50=0.7545 | mAP50-95=0.5772
+
+=== 3. Speed & VRAM Ablation on RTX 3090 (LocateAnything-3B vs LocateAnything-Vision, bus.jpg/zidane.jpg/teaser.jpg) ===
+LocateAnything-3B (hybrid, short<=1024)         | ~3,600M | mean=984.15ms | p50=1082.38ms | peak_vram=9712.6MB
+LocateAnything-Vision (644x644, Mode B ID)       | 422.04M | gpu=139.67ms  | e2e=168.03ms  | peak_vram=997.7MB
+LocateAnything-Vision (644x644, Mode A cached)   | 422.04M | gpu=100.00ms  | e2e=142.94ms  | peak_vram=997.7MB
+LocateAnything-Vision (644x644, Mode A uncached) | 422.04M | gpu=297.89ms  | e2e=330.72ms  | peak_vram=997.9MB
+LocateAnything-Vision (532x532, Mode B ID)       | 422.04M | gpu=66.51ms   | e2e=96.89ms   | peak_vram=971.6MB

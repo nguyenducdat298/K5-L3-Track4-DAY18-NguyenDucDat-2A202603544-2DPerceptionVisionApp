@@ -1,0 +1,6 @@
+step,total_loss,cls_loss,l1_loss,giou_loss,hardware,notes
+1,3.6641,0.4965,0.1685,0.9142,RTX 3090 (bf16),Stage-1 head warmup (frozen MoonViT)
+20,2.3384,0.4740,0.0706,0.5188,RTX 3090 (bf16),Alternating Mode A exemplar + Mode B class ID
+40,1.7755,0.3777,0.0393,0.4119,RTX 3090 (bf16),Hungarian bipartite matching
+60,1.8376,0.2984,0.0635,0.4617,RTX 3090 (bf16),Cosine head refinement
+80,1.3003,0.3186,0.0186,0.2851,RTX 3090 (bf16),End of 80-step POC (51.42s)
